@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Auth System - TOTP + Passkeys</title>
+  <script src="https://unpkg.com/@simplewebauthn/browser/dist/bundle/index.umd.min.js"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f0f2f5;
+      margin: 0;
+      padding: 40px 20px;
+    }
+    .container {
+      max-width: 420px;
+      margin: 0 auto;
+      background: white;
+      padding: 30px;
+      border-radius: 12px;
+      box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+    }
+    h1, h2 {
+      text-align: center;
+      color: #cd1414;
+      margin-bottom: 20px;
+    }
+    label {
+      display: block;
+      margin: 12px 0 5px;
+      font-weight: bold;
+    }
+    input {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+      font-size: 15px;
+      box-sizing: border-box;
+    }
+    button {
+      width: 100%;
+      padding: 12px;
+      margin-top: 15px;
+      background: #cd1414;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:hover { background: #a30f0f; }
+    button.secondary { background: #6c757d; }
+    button.secondary:hover { background: #545b62; }
+    button.passkey-btn {
+      background: #0d6efd;
+    }
+    button.passkey-btn:hover { background: #0b5ed7; }
+
+    .tabs {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+    .tabs button {
+      margin-top: 0;
+      background: #e9ecef;
+      color: #333;
+    }
+    .tabs button.active {
+      background: #cd1414;
+      color: white;
+    }
+    .msg {
+      margin-top: 15px;
+      padding: 10px;
+      border-radius: 6px;
+      display: none;
+      text-align: center;
+    }
+    .msg.success {
+      background: #d4edda;
+      color: #155724;
+      display: block;
+    }
+    .msg.error {
+      background: #f8d7da;
+      color: #721c24;
+      display: block;
+    }
+    .hidden { display: none; }
+    #dashboard { text-align: center; }
+
+    #qr-container {
+      text-align: center;
+      margin: 20px 0;
+    }
+    #qr-container img {
+      max-width: 220px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+    }
+    .secret-box {
+      background: #f8f9fa;
+      padding: 10px;
+      border-radius: 6px;
+      font-family: monospace;
+      word-break: break-all;
+      margin-top: 10px;
+      font-size: 13px;
+    }
+
+    .totp-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 18px 0 10px;
+      padding: 12px 15px;
+      background: #f8f9fa;
+      border-radius: 8px;
+    }
+    .totp-label {
+      font-weight: bold;
+      font-size: 16px;
+      color: #333;
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 60px;
+      height: 32px;
+    }
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: #dc3545;
+      border-radius: 32px;
+      transition: .3s;
+    }
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 24px;
+      width: 24px;
+      left: 4px;
+      bottom: 4px;
+      background-color: white;
+      border-radius: 50%;
+      transition: .3s;
+    }
+    input:checked + .slider {
+      background-color: #28a745;
+    }
+    input:checked + .slider:before {
+      transform: translateX(28px);
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <h1>Auth System</h1>
+
+    <!-- LOGIN / SIGNUP -->
+    <div id="auth-section">
+      <div class="tabs">
+        <button id="btn-show-login" class="active">Log In</button>
+        <button id="btn-show-signup">Sign Up</button>
+      </div>
+
+      <div id="login-form">
+        <label>UserID</label>
+        <input type="text" id="login-userid" placeholder="Enter your UserID">
+
+        <label>Password</label>
+        <input type="password" id="login-password" placeholder="Enter your password">
+
+        <button id="btn-login">Log In with Password</button>
+        <button id="btn-login-passkey" class="passkey-btn">Log In with Passkey</button>
+        <div class="msg" id="login-msg"></div>
+      </div>
+
+      <div id="signup-form" class="hidden">
+        <label>UserID</label>
+        <input type="text" id="signup-userid" placeholder="Choose a UserID">
+
+        <label>Full Name</label>
+        <input type="text" id="signup-name" placeholder="Your name">
+
+        <label>Password</label>
+        <input type="password" id="signup-password" placeholder="Choose a password">
+
+        <button id="btn-signup">Create Account</button>
+        <div class="msg" id="signup-msg"></div>
+      </div>
+    </div>
+
+    <!-- TOTP during login -->
+    <div id="totp-login-section" class="hidden">
+      <h2>Authenticator Code</h2>
+      <p style="text-align:center; color:#555;">
+        Enter the 6-digit code from your Authenticator app
+      </p>
+      <label>Code</label>
+      <input type="text" id="totp-login-code" placeholder="123456" maxlength="6">
+      <button id="btn-verify-totp-login">Verify & Log In</button>
+      <button id="btn-cancel-totp" class="secondary">Cancel</button>
+      <div class="msg" id="totp-login-msg"></div>
+    </div>
+
+    <!-- DASHBOARD -->
+    <div id="dashboard" class="hidden">
+      <h2 id="welcome"></h2>
+      <p>You are successfully logged in.</p>
+
+      <div class="totp-row">
+        <span class="totp-label">Authenticator App</span>
+        <label class="switch">
+          <input type="checkbox" id="totp-toggle">
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="totp-row">
+        <span class="totp-label">Passkey</span>
+        <label class="switch">
+          <input type="checkbox" id="passkey-toggle">
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="msg" id="dashboard-msg"></div>
+      <button id="btn-logout" class="secondary" style="margin-top: 25px;">Log Out</button>
+    </div>
+
+    <!-- TOTP SETUP -->
+    <div id="totp-setup-section" class="hidden">
+      <h2>Set up Authenticator</h2>
+      <p style="text-align:center; color:#555; font-size:14px;">
+        Scan this QR code with Google Authenticator, Microsoft Authenticator, or Authy
+      </p>
+      <div id="qr-container">
+        <img id="qr-image" src="" alt="QR Code">
+      </div>
+      <p style="text-align:center; font-size:13px; color:#666;">
+        Or enter this key manually:
+      </p>
+      <div class="secret-box" id="manual-secret"></div>
+
+      <label style="margin-top:20px;">Enter the 6-digit code to verify</label>
+      <input type="text" id="totp-setup-code" placeholder="123456" maxlength="6">
+
+      <button id="btn-enable-totp">Enable Authenticator</button>
+      <button id="btn-cancel-setup" class="secondary">Cancel</button>
+      <div class="msg" id="totp-setup-msg"></div>
+    </div>
+
+    <!-- DISABLE TOTP -->
+    <div id="totp-disable-section" class="hidden">
+      <h2>Disable Authenticator</h2>
+      <p style="text-align:center; color:#555;">
+        Enter the current 6-digit code from your Authenticator app to disable it.
+      </p>
+      <label>Authenticator Code</label>
+      <input type="text" id="totp-disable-code" placeholder="123456" maxlength="6">
+      <button id="btn-confirm-disable" style="background:#dc3545;">Disable Authenticator</button>
+      <button id="btn-cancel-disable" class="secondary">Cancel</button>
+      <div class="msg" id="totp-disable-msg"></div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = 'http://localhost:3000';
+    let currentUser = null;
+
+    const { startRegistration, startAuthentication } = SimpleWebAuthnBrowser;
+
+    function showMessage(id, text, type) {
+      const el = document.getElementById(id);
+      el.textContent = text;
+      el.className = 'msg ' + type;
+    }
+
+    function hideAll() {
+      ['auth-section', 'totp-login-section', 'dashboard', 'totp-setup-section', 'totp-disable-section']
+        .forEach(id => document.getElementById(id).classList.add('hidden'));
+    }
+
+    // ====================== SIGN UP ======================
+    document.getElementById('btn-signup').addEventListener('click', async () => {
+      const userId = document.getElementById('signup-userid').value.trim();
+      const name = document.getElementById('signup-name').value.trim();
+      const password = document.getElementById('signup-password').value;
+
+      if (!userId || !name || !password) {
+        return showMessage('signup-msg', 'Please fill in all fields', 'error');
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/api/signup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId, name, password })
+        });
+        const data = await res.json();
+        if (!res.ok) return showMessage('signup-msg', data.error, 'error');
+        showMessage('signup-msg', data.message, 'success');
+      } catch (err) {
+        showMessage('signup-msg', 'Could not connect to server', 'error');
+      }
+    });
+
+    // ====================== LOGIN WITH PASSWORD ======================
+    document.getElementById('btn-login').addEventListener('click', async () => {
+      const userId = document.getElementById('login-userid').value.trim();
+      const password = document.getElementById('login-password').value;
+
+      if (!userId || !password) {
+        return showMessage('login-msg', 'Please enter UserID and password', 'error');
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/api/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId, password })
+        });
+        const data = await res.json();
+        if (!res.ok) return showMessage('login-msg', data.error, 'error');
+
+        currentUser = {
+          userId: data.userId,
+          name: data.name,
+          totpEnabled: data.totpEnabled,
+          passkeyEnabled: data.passkeyEnabled
+        };
+
+        if (data.requiresTotp) {
+          hideAll();
+          document.getElementById('totp-login-section').classList.remove('hidden');
+          document.getElementById('totp-login-code').focus();
+        } else {
+          showDashboard();
+        }
+      } catch (err) {
+        showMessage('login-msg', 'Could not connect to server', 'error');
+      }
+    });
+
+    // ====================== LOGIN WITH PASSKEY ======================
+    document.getElementById('btn-login-passkey').addEventListener('click', async () => {
+      const userId = document.getElementById('login-userid').value.trim();
+      if (!userId) {
+        return showMessage('login-msg', 'Please enter your UserID first', 'error');
+      }
+
+      try {
+        // 1. Get options from server
+        const optRes = await fetch(`${API_BASE}/api/passkey/login-options`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId })
+        });
+        const options = await optRes.json();
+        if (!optRes.ok) return showMessage('login-msg', options.error, 'error');
+
+        // 2. Start authentication
+        const credential = await startAuthentication(options);
+
+        // 3. Verify on server
+        const verifyRes = await fetch(`${API_BASE}/api/passkey/login-verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId, credential })
+        });
+        const data = await verifyRes.json();
+        if (!verifyRes.ok) return showMessage('login-msg', data.error, 'error');
+
+        currentUser = {
+          userId: data.userId,
+          name: data.name,
+          totpEnabled: data.totpEnabled,
+          passkeyEnabled: true
+        };
+        showDashboard();
+      } catch (err) {
+        console.error(err);
+        showMessage('login-msg', err.message || 'Passkey login failed', 'error');
+      }
+    });
+
+    // ====================== VERIFY TOTP LOGIN ======================
+    document.getElementById('btn-verify-totp-login').addEventListener('click', async () => {
+      const token = document.getElementById('totp-login-code').value.trim();
+      if (!token || token.length !== 6) {
+        return showMessage('totp-login-msg', 'Please enter a 6-digit code', 'error');
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/api/login/totp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: currentUser.userId, token })
+        });
+        const data = await res.json();
+        if (!res.ok) return showMessage('totp-login-msg', data.error, 'error');
+
+        currentUser.totpEnabled = true;
+        currentUser.passkeyEnabled = data.passkeyEnabled;
+        showDashboard();
+      } catch (err) {
+        showMessage('totp-login-msg', 'Could not connect to server', 'error');
+      }
+    });
+
+    document.getElementById('btn-cancel-totp').addEventListener('click', () => {
+      hideAll();
+      document.getElementById('auth-section').classList.remove('hidden');
+      currentUser = null;
+    });
+
+    // ====================== DASHBOARD ======================
+    function showDashboard() {
+      hideAll();
+      document.getElementById('dashboard').classList.remove('hidden');
+      document.getElementById('welcome').textContent = `Welcome, ${currentUser.name}!`;
+      document.getElementById('dashboard-msg').className = 'msg';
+
+      document.getElementById('totp-toggle').checked = !!currentUser.totpEnabled;
+      document.getElementById('passkey-toggle').checked = !!currentUser.passkeyEnabled;
+    }
+
+    // ====================== TOTP TOGGLE ======================
+    document.getElementById('totp-toggle').addEventListener('change', function () {
+      if (this.checked) {
+        this.checked = false;
+        startTotpSetup();
+      } else {
+        this.checked = true;
+        showDisableConfirm();
+      }
+    });
+
+    async function startTotpSetup() {
+      try {
+        const res = await fetch(`${API_BASE}/api/totp/setup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: currentUser.userId })
+        });
+        const data = await res.json();
+        if (!res.ok) return alert(data.error);
+
+        hideAll();
+        document.getElementById('totp-setup-section').classList.remove('hidden');
+        document.getElementById('qr-image').src = data.qrCode;
+        document.getElementById('manual-secret').textContent = data.secret;
+        document.getElementById('totp-setup-code').value = '';
+      } catch (err) {
+        alert('Could not connect to server');
+      }
+    }
+
+    document.getElementById('btn-enable-totp').addEventListener('click', async () => {
+      const token = document.getElementById('totp-setup-code').value.trim();
+      if (!token || token.length !== 6) {
+        return showMessage('totp-setup-msg', 'Please enter a 6-digit code', 'error');
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/api/totp/enable`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: currentUser.userId, token })
+        });
+        const data = await res.json();
+        if (!res.ok) return showMessage('totp-setup-msg', data.error, 'error');
+
+        currentUser.totpEnabled = true;
+        showMessage('totp-setup-msg', data.message, 'success');
+        setTimeout(showDashboard, 1200);
+      } catch (err) {
+        showMessage('totp-setup-msg', 'Could not connect to server', 'error');
+      }
+    });
+
+    document.getElementById('btn-cancel-setup').addEventListener('click', showDashboard);
+
+    function showDisableConfirm() {
+      hideAll();
+      document.getElementById('totp-disable-section').classList.remove('hidden');
+      document.getElementById('totp-disable-code').value = '';
+      document.getElementById('totp-disable-code').focus();
+    }
+
+    document.getElementById('btn-confirm-disable').addEventListener('click', async () => {
+      const token = document.getElementById('totp-disable-code').value.trim();
+      if (!token || token.length !== 6) {
+        return showMessage('totp-disable-msg', 'Please enter a 6-digit code', 'error');
+      }
+
+      try {
+        const res = await fetch(`${API_BASE}/api/totp/disable`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: currentUser.userId, token })
+        });
+        const data = await res.json();
+        if (!res.ok) return showMessage('totp-disable-msg', data.error, 'error');
+
+        currentUser.totpEnabled = false;
+        showMessage('totp-disable-msg', data.message, 'success');
+        setTimeout(showDashboard, 1000);
+      } catch (err) {
+        showMessage('totp-disable-msg', 'Could not connect to server', 'error');
+      }
+    });
+
+    document.getElementById('btn-cancel-disable').addEventListener('click', showDashboard);
+
+    // ====================== PASSKEY TOGGLE ======================
+    document.getElementById('passkey-toggle').addEventListener('change', async function () {
+      if (this.checked) {
+        this.checked = false;
+        await registerPasskey();
+      } else {
+        // Disable passkey
+        if (!confirm('Are you sure you want to disable your Passkey?')) {
+          this.checked = true;
+          return;
+        }
+        try {
+          const res = await fetch(`${API_BASE}/api/passkey/disable`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ userId: currentUser.userId })
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            alert(data.error);
+            this.checked = true;
+            return;
+          }
+          currentUser.passkeyEnabled = false;
+          showMessage('dashboard-msg', 'Passkey disabled', 'success');
+        } catch (err) {
+          alert('Could not connect to server');
+          this.checked = true;
+        }
+      }
+    });
+
+    async function registerPasskey() {
+      try {
+        // 1. Get registration options
+        const optRes = await fetch(`${API_BASE}/api/passkey/register-options`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: currentUser.userId })
+        });
+        const options = await optRes.json();
+        if (!optRes.ok) return alert(options.error);
+
+        // 2. Create the passkey
+        const credential = await startRegistration(options);
+
+        // 3. Verify on server
+        const verifyRes = await fetch(`${API_BASE}/api/passkey/register-verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: currentUser.userId, credential })
+        });
+        const data = await verifyRes.json();
+        if (!verifyRes.ok) return alert(data.error);
+
+        currentUser.passkeyEnabled = true;
+        document.getElementById('passkey-toggle').checked = true;
+        showMessage('dashboard-msg', 'Passkey registered successfully!', 'success');
+      } catch (err) {
+        console.error(err);
+        alert(err.message || 'Passkey registration failed / cancelled');
+      }
+    }
+
+    // ====================== LOGOUT & TABS ======================
+    document.getElementById('btn-logout').addEventListener('click', () => {
+      currentUser = null;
+      hideAll();
+      document.getElementById('auth-section').classList.remove('hidden');
+      document.getElementById('login-password').value = '';
+      document.getElementById('login-msg').className = 'msg';
+    });
+
+    document.getElementById('btn-show-login').addEventListener('click', () => {
+      document.getElementById('btn-show-login').classList.add('active');
+      document.getElementById('btn-show-signup').classList.remove('active');
+      document.getElementById('login-form').classList.remove('hidden');
+      document.getElementById('signup-form').classList.add('hidden');
+    });
+
+    document.getElementById('btn-show-signup').addEventListener('click', () => {
+      document.getElementById('btn-show-signup').classList.add('active');
+      document.getElementById('btn-show-login').classList.remove('active');
+      document.getElementById('signup-form').classList.remove('hidden');
+      document.getElementById('login-form').classList.add('hidden');
+    });
+  </script>
+</body>
+</html>
