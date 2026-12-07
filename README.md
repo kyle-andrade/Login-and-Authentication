@@ -9,3 +9,8 @@ A loocal web application buitl to compare three authentication approaches on the
 - **Database:** SQLite through sql.js and auth.db
 - **TOTP MFA:** speakeasy, qrcode
 - **Passkeys (WEbAutn):** @simplewebautn/server and @simplewebautn/browser
+
+# Project Structure
+- 'server.js' - Backend server, SQLite initialization ('auth.db'), TOTP verification, and WebAuthn endpoints.
+- 'index.html' - Frontend UI for sign-up, login, TOTP setup/verification, and passkey registration/login.
+- 'screenshots/' - Screenshots of the application interface and testing flows.
