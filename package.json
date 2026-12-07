@@ -1,0 +1,17 @@
+{
+  "name": "login-and-authentication",
+  "version": "1.0.0",
+  "description": "CIS 4365 authentication comparison web application using passwords, TOTP MFA, and WebAuthn passkeys",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@simplewebauthn/server": "^10.0.0",
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "qrcode": "^1.5.4",
+    "speakeasy": "^2.0.0",
+    "sql.js": "^1.11.0"
+  }
+}
